@@ -2,7 +2,8 @@ import { getDocument } from "@/lib/get-document";
 import { paperBlocks, type PaperDocument } from "@/lib/papers";
 import type { PostDocument } from "@/lib/posts";
 import { PostArticle } from "@/components/post-article";
-import { PortableDoc } from "@/components/portable-doc";
+import { PortableDoc } from "@portable-doc/react";
+import "@portable-doc/react/paper-surface.css";
 import { SheetGrid, type SheetTab } from "@/components/sheet-grid";
 import { MetaCard } from "@/components/meta-card";
 import { DetailChrome } from "@/components/detail-chrome";
@@ -28,7 +29,7 @@ function renderBody(
     case "paper":
       return (
         <article className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-6 py-10">
-          <PortableDoc blocks={paperBlocks(doc as PaperDocument)} />
+          <PortableDoc value={paperBlocks(doc as PaperDocument) as never} />
         </article>
       );
     case "sheet":
