@@ -1,28 +1,21 @@
 # Barkpark + Next.js — agent guide
 
-You're in a **Next.js app backed by [Barkpark](https://github.com/FRIKKern/barkpark)** (a headless
-CMS). This folder is **bound to one Barkpark project**. Be a Barkpark power user: discover the API
-instead of guessing, batch your writes, let the folder scope your `bp` commands, and drive work
-through the task queue.
+## Check the project before running `bp`
 
----
+A fresh clone runs the static demo without a project. See [README.md](README.md) for setup
+and [docs/GOING-LIVE.md](docs/GOING-LIVE.md) for cloud deployment. Never infer a binding
+from an inherited shell. To bind or switch projects, use `npm run new-project <name>`.
 
-## This folder is project-scoped — don't fight it
-
-`new-project` wrote a `.envrc` that exports `BARKPARK_API_URL` / `BARKPARK_API_TOKEN` /
-`BARKPARK_WORKSPACE` / `BARKPARK_PROJECT` / `BARKPARK_DATASET`. With **direnv** active, **every `bp`
-command you run here already targets `default/<project>/production`** — so:
-
-- **Never** pass `-w` / `-p` / `-d` for routine work. Confirm the scope once: `bp whoami`.
-- If direnv isn't active in your shell: `set -a; . ./.envrc; set +a`.
-- The Next app reads the *same* project (`lib/barkpark-client.ts`, `lib/bp-fetch.ts` → `SCOPE`).
-- Bind a different project: `npm run new-project <name>`.
-
----
+- The binder writes `.envrc` for `bp` and `.env.local` for Next. Keep both out of git.
+  Both set `BARKPARK_WORKSPACE`, `BARKPARK_PROJECT` and `BARKPARK_DATASET`. The CLI
+  also uses `BARKPARK_API_URL` and `BARKPARK_API_TOKEN`.
+- Load the trusted `.envrc` with direnv or `set -a; . ./.envrc; set +a`. Check `bp whoami`
+  and confirm the intended workspace, project and dataset before task or content operations.
+- Use the folder scope. Never pass `-w`, `-p` or `-d` for routine work. The defaults are
+  `default/<project>/production`. The binder accepts workspace and dataset overrides.
+- Keep read tokens server-side. Never send write or admin tokens to the browser.
 
 ## Use the `bp` CLI efficiently
-
-This is the whole game — do these, not the slow equivalents:
 
 - **Learn the API in ONE call, never guess an endpoint:** `bp capabilities -o json`. It returns
   every command (noun/verb), its HTTP method + path, auth tier, and flags.
@@ -67,14 +60,14 @@ This is the whole game — do these, not the slow equivalents:
 
 ## Tasks — the agent work queue (use it, not ad-hoc TODOs)
 
-Tasks are first-class Barkpark documents. For any multi-step work in this repo, drive the queue:
+Tasks are first-class Barkpark documents. For multi-step work in a bound project, drive the queue:
 
 - **`bp task prime`** — one-call rehydration: your in-progress claims + the ready head + recent
   events + lifecycle counts. **Run this first** when you start or resume.
 - `bp task ready` — unblocked work. `bp task next <worker>` — *atomically* claim the next ready task
   (priority order). `bp task get <id>` — details.
 - `bp task close <id> <worker> <epoch>` — complete (CAS on the claim epoch, so two workers can't both
-  close). `bp task claim <id>` — claim a specific one.
+  close). `bp task claim <id> <worker>` — claim a specific one.
 
 ---
 
@@ -86,7 +79,7 @@ Tasks are first-class Barkpark documents. For any multi-step work in this repo, 
 - **Resilient fetch** — `lib/bp-fetch.ts`: keep-alive pool, timeout, retry over the restart window,
   and the `SCOPE` prefix (`/w/<ws>/p/<project>`) used by search.
 - **Caching + revalidation** — reads are tagged (`lib/bp-tags.ts`: `bpType("post")`, `bpAll()`); a
-  Barkpark **webhook** → `app/api/barkpark/webhook` → `revalidateBarkpark()` busts exactly the caches
+  Barkpark **webhook** → `app/api/barkpark/webhook` → `revalidateTag()` invalidates the caches
   a publish touched. Wire one: `bp webhook create` pointing at `<deploy-url>/api/barkpark/webhook`.
 - **Live updates** — `<BarkparkLive/>` (`@barkpark/nextjs`) auto-refreshes the page on content
   changes over SSE/WS (needs a `listen`-capable token; flag `NEXT_PUBLIC_BARKPARK_LIVE=1`).
@@ -97,22 +90,12 @@ Tasks are first-class Barkpark documents. For any multi-step work in this repo, 
 
 ---
 
-## Best practices (the genius checklist)
-
-1. **Discover, don't guess** — `bp capabilities -o json` before reaching for an endpoint.
-2. **Batch + scope** — one atomic `bp doc mutate`; rely on `.envrc` scoping; `--json` for parsing.
-3. **Token hygiene** — read token server-side only; scope reads to the project; never ship
-   write/admin tokens to the browser.
-4. **Model explicitly** — typed documents, explicit `publish`, references for relations.
-5. **Keep caches honest** — let the webhook drive `revalidateTag`; reindex search after bulk writes.
-6. **Track work in tasks** — `bp task prime` → `next` → `close`, not scratch TODOs.
-
 ## Recipe: add a content type and see it in the app
 
 ```bash
 bp schema apply -f schema.json          # define the type (scoped to this project automatically)
 bp doc mutate --file seed.json          # createOrReplace + publish a batch
 bp doc query post --limit 5 --json      # verify
-curl -X POST http://localhost:3000/api/admin/reindex   # (re)index for the finder
-npm run dev                             # the finder + reader now surface it
+npm run dev                             # run the next command in a second shell
+curl -X POST http://localhost:3000/api/admin/reindex
 ```
