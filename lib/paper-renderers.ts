@@ -2,6 +2,7 @@ import {
   renderPortableDocument,
   type Block,
   type CoreBlockRenderer,
+  type InlineObjectRenderer,
 } from "@portable-doc/react";
 import { embedBlocks } from "@portable-doc/react/embed";
 import { fieldBlocks } from "@portable-doc/react/field-blocks";
@@ -32,6 +33,20 @@ function sheet({ snapshot, caption }: Block) {
   return dataTable(renderPortableDocument([block]));
 }
 
+// Reference marks replace the text with a label, discarding even innermost
+// code. Let PortableDoc resolve and escape that label before wrapping it.
+export const readerInlineObjects = {
+  "starter-code-reference": (node) => {
+    const content = [{ ...node, type: "text" }];
+    const html = renderPortableDocument([{ type: "paragraph", content }]);
+    return html.replace(/^<p>/, "<code>").replace(/<\/p>$/, "</code>");
+  },
+} satisfies Record<string, InlineObjectRenderer>;
+
+function renderWithInlines(block: Block) {
+  return renderPortableDocument([block], { inlineObjects: readerInlineObjects });
+}
+
 // Page-specific fallbacks. All author text and URLs go through PortableDoc.
 export const readerOverrides = {
   table: (_, __, renderDefault) => dataTable(renderDefault()),
@@ -43,41 +58,56 @@ export const readerOverrides = {
     ]),
   callout: (block, _, renderDefault) =>
     block.tone === "warn"
-      ? renderPortableDocument([{ ...block, tone: "warning" }])
+      ? renderWithInlines({ ...block, tone: "warning" })
       : renderDefault(),
   byline: (block, _, renderDefault) =>
     !block.items && !block.text && Array.isArray(block.content)
-      ? renderPortableDocument([{ type: "paragraph", content: block.content }])
+      ? renderWithInlines({ type: "paragraph", content: block.content })
       : renderDefault(),
   action: (block, _, renderDefault) =>
     block.label ? renderDefault() : renderPortableDocument([{ ...block, label: "Open" }]),
 } satisfies Record<string, CoreBlockRenderer>;
 
-// The starter stored combined marks as ["code", "strong"]. PortableDoc only
-// emits code on bare text, so put it innermost. These carriers are at most
-// three arrays deep (table rows → cells → inline nodes).
-function codeInnermost(value: unknown, depth = 0): unknown {
-  if (Array.isArray(value) && depth < 3) {
-    return value.map((item) => codeInnermost(item, depth + 1));
+function markType(mark: unknown) {
+  const type = mark && typeof mark === "object" && "type" in mark ? mark.type : mark;
+  return typeof type === "string" ? type : "";
+}
+
+const references = new Set(["blockref", "tag", "valueref", "wikilink"]);
+
+// PortableDoc folds marks right to left and only emits code on bare text.
+// Keep the original marks (including attributes) and every other mark's order.
+function normalizeText(node: Record<string, unknown>, marks: unknown[]) {
+  const code = marks.findIndex((mark) => markType(mark) === "code");
+  if (code < 0) return node;
+  if (marks.some((mark) => references.has(markType(mark)))) {
+    return {
+      ...node,
+      type: "starter-code-reference",
+      marks: marks.filter((mark) => markType(mark) !== "code"),
+    };
   }
-  if (value && typeof value === "object" && "marks" in value) {
-    const { marks } = value;
-    if (
-      Array.isArray(marks) &&
-      marks.length === 2 &&
-      marks[0] === "code" &&
-      marks[1] === "strong"
-    ) {
-      return { ...value, marks: ["strong", "code"] };
-    }
+  if (code === marks.length - 1) return node;
+  return {
+    ...node,
+    marks: [...marks.slice(0, code), ...marks.slice(code + 1), marks[code]],
+  };
+}
+
+// Inline text can occur in nested blocks, slots, table cells and link children.
+// Bound the walk before the renderer applies its own 100-level block/inline caps.
+function normalize(value: unknown, depth: number): unknown {
+  if (!value || typeof value !== "object" || depth >= 512) return value;
+  if (Array.isArray(value)) return value.map((item) => normalize(item, depth + 1));
+  const node = value as Record<string, unknown>;
+  if (node.type === "text") {
+    return Array.isArray(node.marks) ? normalizeText(node, node.marks) : node;
   }
-  return value;
+  return Object.fromEntries(
+    Object.entries(node).map(([key, child]) => [key, normalize(child, depth + 1)]),
+  );
 }
 
 export function readerBlock(block: Block): Block {
-  const result = { ...block };
-  for (const key of ["content", "items", "head", "rows"]) {
-    if (Array.isArray(block[key])) result[key] = codeInnermost(block[key]);
-  }
-  return result;
+  return normalize(block, 0) as Block;
 }

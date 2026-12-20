@@ -64,6 +64,67 @@ test("legacy marks retain both code and emphasis without mutating the document",
   assert.deepEqual(marks, ["code", "strong"]);
 });
 
+for (const { name, marks, style } of [
+  { name: "code + em", marks: ["code", "em"], style: "font-style:italic" },
+  { name: "code + strong", marks: ["code", "strong"], style: "font-weight:bold" },
+  {
+    name: "object code + strong",
+    marks: [{ type: "code" }, { type: "strong" }],
+    style: "font-weight:bold",
+  },
+]) {
+  test(`${name} survives in both top-level and nested paragraphs`, () => {
+    const paragraph = { type: "paragraph", content: [{ type: "text", value: "bp", marks }] };
+    const html = paper([paragraph, { type: "section", blocks: [paragraph] }]);
+    const expected = `<span style="${style}"><code>bp</code></span>`;
+    assert.equal(html.split(expected).length - 1, 2);
+  });
+}
+
+test("code survives both orders and representations of every other spec mark", () => {
+  // PortableDoc spec/blocks.schema.json, definitions.marks
+  const types = [
+    "blockref", "bold", "em", "highlight", "italic", "link", "s", "strike",
+    "strikethrough", "strong", "sub", "sup", "tag", "underline", "valueref", "wikilink",
+  ];
+  for (const type of types) {
+    for (const code of ["code", { type: "code" }]) {
+      for (const mark of [type, { type }]) {
+        for (const marks of [[code, mark], [mark, code]]) {
+          const content = [{ type: "text", value: "bp", marks }];
+          assert.match(paper([{ type: "paragraph", content }]), /<code>/, JSON.stringify(marks));
+        }
+      }
+    }
+  }
+});
+
+test("mixed marks keep their relative order, link attributes and original input", () => {
+  const link = { type: "link", attrs: { href: "/docs" } };
+  const marks = Object.freeze([link, { type: "code" }, "underline", { type: "strike" }]);
+  const html = paper([{ type: "paragraph", content: [{ type: "text", value: "bp", marks }] }]);
+  assert.ok(html.includes(
+    '<a href="/docs"><span style="text-decoration:underline">' +
+    '<span style="text-decoration:line-through"><code>bp</code></span></span></a>',
+  ));
+});
+
+test("code stays visible when a reference supplies its own label", () => {
+  const content = [
+    { type: "tag", name: "news" },
+    { type: "blockref", anchor: "intro" },
+    { type: "valueref", fallback: "42" },
+    { type: "wikilink", alias: "A < B" },
+  ].map((mark) => ({ type: "text", value: "bp", marks: ["code", mark] }));
+  const { document } = new Window();
+  document.body.innerHTML = paper([{ type: "callout", tone: "warn", content }]);
+  assert.deepEqual(
+    Array.from(document.querySelectorAll("code"), (node) => node.textContent),
+    ["#news", "^intro", "42", "A < B"],
+  );
+  assert.equal(document.querySelector("code a")?.getAttribute("href"), "/tags/news");
+});
+
 test("legacy bylines, action labels and escaped sheet captions remain readable", () => {
   const html = paper([
     { type: "byline", content: ["By Ada"] },

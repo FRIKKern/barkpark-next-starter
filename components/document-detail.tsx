@@ -3,7 +3,12 @@ import { paperBlocks, type PaperDocument } from "@/lib/papers";
 import type { PostDocument } from "@/lib/posts";
 import { PostArticle } from "@/components/post-article";
 import { PortableDoc } from "@portable-doc/react";
-import { paperExtensions, readerBlock, readerOverrides } from "@/lib/paper-renderers";
+import {
+  paperExtensions,
+  readerBlock,
+  readerInlineObjects,
+  readerOverrides,
+} from "@/lib/paper-renderers";
 import { SheetGrid, type SheetTab } from "@/components/sheet-grid";
 import { MetaCard } from "@/components/meta-card";
 import { DetailChrome } from "@/components/detail-chrome";
@@ -35,6 +40,7 @@ export function renderBody(
               value={blocks.map(readerBlock)}
               blocks={paperExtensions}
               blockOverrides={readerOverrides}
+              inlineObjects={readerInlineObjects}
             />
           ) : (
             <p className="text-sm text-zinc-400 italic">This paper has no content.</p>
