@@ -5,6 +5,7 @@ import { Window } from "happy-dom";
 import type { Block } from "@portable-doc/react";
 
 import { renderBody } from "@/components/document-detail";
+import { readerBlock } from "@/lib/paper-renderers";
 import { diffShapes, loadPack, shapeOf } from "./pack/conformance.mjs";
 
 function paper(blocks: Block[]) {
@@ -99,6 +100,26 @@ test("code survives both orders and representations of every other spec mark", (
   }
 });
 
+for (const [name, marks] of [
+  ["string", ["wikilink", "code"]],
+  ["object", [{ type: "wikilink", target: "docs" }, { type: "code" }]],
+] as const) {
+  test(`empty content preserves the value inside wikilink + code (${name} marks)`, () => {
+    const leaf = { type: "text", value: "bp", marks };
+    const render = (node: typeof leaf) => paper([{ type: "paragraph", content: [node] }]);
+    const html = render(Object.freeze({ ...leaf, content: [] }));
+    assert.equal(html, render(leaf));
+    assert.match(html, /<span data-wikilink="[^"]*"[^>]*><code>bp<\/code><\/span>/);
+  });
+}
+
+test("empty content on an unmarked text leaf is equivalent to absent content", () => {
+  const leaf = { type: "text", value: "bp" };
+  const block = { type: "paragraph", content: [Object.freeze({ ...leaf, content: [] })] };
+  assert.match(paper([block]), /<p>bp<\/p>/);
+  assert.deepEqual(readerBlock(block).content, [leaf]);
+});
+
 test("mixed marks keep their relative order, link attributes and original input", () => {
   const link = { type: "link", attrs: { href: "/docs" } };
   const marks = Object.freeze([link, { type: "code" }, "underline", { type: "strike" }]);
@@ -115,7 +136,7 @@ test("code stays visible when a reference supplies its own label", () => {
     { type: "blockref", anchor: "intro" },
     { type: "valueref", fallback: "42" },
     { type: "wikilink", alias: "A < B" },
-  ].map((mark) => ({ type: "text", value: "bp", marks: ["code", mark] }));
+  ].map((mark) => ({ type: "text", value: "bp", content: [], marks: ["code", mark] }));
   const { document } = new Window();
   document.body.innerHTML = paper([{ type: "callout", tone: "warn", content }]);
   assert.deepEqual(

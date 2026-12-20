@@ -73,14 +73,21 @@ function markType(mark: unknown) {
   return typeof type === "string" ? type : "";
 }
 
-const references = new Set(["blockref", "tag", "valueref", "wikilink"]);
+function replacesText(mark: unknown) {
+  const type = markType(mark);
+  if (type !== "wikilink") return type === "blockref" || type === "tag" || type === "valueref";
+  // A plain wikilink wraps the marked text. Only an alias replaces it.
+  if (!mark || typeof mark !== "object") return false;
+  const { alias, attrs } = mark as { alias?: string; attrs?: { alias?: string } };
+  return Boolean(attrs?.alias ?? alias);
+}
 
 // PortableDoc folds marks right to left and only emits code on bare text.
 // Keep the original marks (including attributes) and every other mark's order.
 function normalizeText(node: Record<string, unknown>, marks: unknown[]) {
   const code = marks.findIndex((mark) => markType(mark) === "code");
   if (code < 0) return node;
-  if (marks.some((mark) => references.has(markType(mark)))) {
+  if (marks.some(replacesText)) {
     return {
       ...node,
       type: "starter-code-reference",
@@ -99,8 +106,13 @@ function normalizeText(node: Record<string, unknown>, marks: unknown[]) {
 function normalize(value: unknown, depth: number): unknown {
   if (!value || typeof value !== "object" || depth >= 512) return value;
   if (Array.isArray(value)) return value.map((item) => normalize(item, depth + 1));
-  const node = value as Record<string, unknown>;
+  let node = value as Record<string, unknown>;
   if (node.type === "text") {
+    // Even an empty content property makes PortableDoc bypass inline objects.
+    if (Array.isArray(node.content) && node.content.length === 0) {
+      node = { ...node };
+      delete node.content;
+    }
     return Array.isArray(node.marks) ? normalizeText(node, node.marks) : node;
   }
   return Object.fromEntries(
