@@ -11,11 +11,14 @@ fixture bytes with the dispatcher. The SSE ID and signing time are fixed for
 replay. The signing key is synthetic. OpenAPI describes these JSON reads
 as generic documents and omits the event stream and outbound webhook.
 
-To update the pin, run the Core test in the source checkout and copy the
-tested file without editing it here. Update both links and the SHA together,
-then run `npm run conformance`. CI uses the pinned copy offline. A change to
-Core after this pin is checked on the Core side until the starter advances it.
+The conformance test verifies the Git blob ID before parsing the local bytes.
+To update the pin, run the Core test at the new commit, copy the tested file,
+and update the links and commit SHA here. Set `CORE_BLOB` in `contract.test.ts`
+to the ID from Core's tree, then run `npm run conformance`. CI needs no network
+access to verify the copy.
 
 ```sh
-git -C "$CORE" show 4ecc9e7fc43ea224f7a8c0be68c1807d52b7805f:api/test/fixtures/next_starter.json | cmp - conformance/core/wire.json
+commit=4ecc9e7fc43ea224f7a8c0be68c1807d52b7805f
+git -C "$CORE" rev-parse "$commit:api/test/fixtures/next_starter.json"
+git -C "$CORE" show "$commit:api/test/fixtures/next_starter.json" | cmp - conformance/core/wire.json
 ```

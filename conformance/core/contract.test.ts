@@ -5,11 +5,15 @@
  * over the public network. All inputs are fixed, with no random case generator.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import test from "node:test";
 import { invalidated } from "./next-cache";
-import wire from "./wire.json";
+
+// Core's Git blob ID at the commit in SOURCE.md. Hash the exact bytes we parse.
+const CORE_BLOB = "e91aee0aed4efb4f2fe00b10c2c288da927d506c";
 
 // Match the SDK's encoded filters independent of parameter order.
 function key(path: string) {
@@ -19,7 +23,14 @@ function key(path: string) {
 }
 
 test("Core → Next starter", async (t) => {
-  const { responses, listen, webhook } = wire;
+  const bytes = readFileSync(new URL("./wire.json", import.meta.url));
+  const blob = createHash("sha1")
+    .update(`blob ${bytes.length}\0`)
+    .update(bytes)
+    .digest("hex");
+  assert.equal(blob, CORE_BLOB, "wire.json differs from the pinned Core blob");
+  const { responses, listen, webhook }: typeof import("./wire.json") =
+    JSON.parse(bytes.toString("utf8"));
   const reads = new Map(
     Object.entries(responses).map(([path, body]) => [key(path), body]),
   );
@@ -122,6 +133,9 @@ test("Core → Next starter", async (t) => {
   });
 
   await t.test("graph preserves the post → paper reference", async () => {
+    // Even a refreshed pin must supply doc_id before the parser falls back to id.
+    const raw = responses["/v1/graph?dataset=production"];
+    assert.deepEqual(raw.nodes.map((node) => node.doc_id), ["p1", "p2"]);
     const { fetchCorpusGraph } = await import("@/lib/graph");
     const graph = await fetchCorpusGraph();
     assert.deepEqual(graph.nodes, [
