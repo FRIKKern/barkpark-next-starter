@@ -130,18 +130,32 @@ test("mixed marks keep their relative order, link attributes and original input"
   ));
 });
 
+test("code survives inside a link node and before a link mark", () => {
+  const child = { type: "text", value: "child", marks: ["code", "strong"] };
+  const link = { type: "link", attrs: { href: "/mark" } };
+  const content = [
+    { type: "link", href: "/node", children: [child] },
+    { type: "text", value: "marked", marks: ["code", link] },
+  ];
+  const { document } = new Window();
+  document.body.innerHTML = paper([{ type: "paragraph", content }]);
+  assert.equal(document.querySelector('a[href="/node"] code')?.textContent, "child");
+  assert.equal(document.querySelector('a[href="/mark"] code')?.textContent, "marked");
+});
+
 test("code stays visible when a reference supplies its own label", () => {
   const content = [
     { type: "tag", name: "news" },
     { type: "blockref", anchor: "intro" },
     { type: "valueref", fallback: "42" },
     { type: "wikilink", alias: "A < B" },
+    { type: "wikilink", attrs: { alias: "Nested alias" } },
   ].map((mark) => ({ type: "text", value: "bp", content: [], marks: ["code", mark] }));
   const { document } = new Window();
   document.body.innerHTML = paper([{ type: "callout", tone: "warn", content }]);
   assert.deepEqual(
     Array.from(document.querySelectorAll("code"), (node) => node.textContent),
-    ["#news", "^intro", "42", "A < B"],
+    ["#news", "^intro", "42", "A < B", "Nested alias"],
   );
   assert.equal(document.querySelector("code a")?.getAttribute("href"), "/tags/news");
 });
