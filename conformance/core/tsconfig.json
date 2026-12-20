@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["../../*"],
+      "server-only": ["./next-cache.ts"],
+      "next/cache": ["./next-cache.ts"]
+    }
+  }
+}
