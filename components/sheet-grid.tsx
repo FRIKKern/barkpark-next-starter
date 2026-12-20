@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { JSX } from "react";
-import { densifyTab } from "@/lib/sheets";
+import { densifyTab, displayValue, isNumber } from "@/lib/sheets";
 import type { SheetCell, SheetTab } from "@/lib/sheets";
 
 /* ── types ────────────────────────────────────────────────────────────────── */
@@ -12,22 +12,7 @@ import type { SheetCell, SheetTab } from "@/lib/sheets";
 // Re-export so consumers can import them from the renderer too.
 export type { SheetCell, SheetTab };
 
-/**
- * A dense, pre-densified snapshot — the shape carried by paper-embedded sheet
- * blocks (`block.snapshot`). Values are pre-computed; there is no formula
- * engine on this side. `styles` is keyed `"row,col"` (0-based).
- */
-export interface DenseSnapshot {
-  rows: unknown[][];
-  head?: unknown[];
-  col_widths?: number[];
-  merges?: number[][];
-  styles?: Record<string, { b?: boolean; i?: boolean; bg?: string; al?: string }>;
-}
-
 /* ── helpers ──────────────────────────────────────────────────────────────── */
-
-type CellStyle = { b?: boolean; i?: boolean; bg?: string; al?: string };
 
 /** Normalised merge: top row, left col, span counts (all >= 1). */
 interface NormMerge {
@@ -46,51 +31,6 @@ function colLabel(index: number): string {
     n = Math.floor(n / 26) - 1;
   } while (n >= 0);
   return label;
-}
-
-const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 10 });
-
-function isNumber(v: unknown): v is number {
-  return typeof v === "number" && Number.isFinite(v);
-}
-
-/** Render a cell value to display text. Numbers are grouped via Intl. */
-function displayValue(v: unknown): string {
-  if (v == null) return "";
-  if (isNumber(v)) return numberFormat.format(v);
-  if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
-  if (typeof v === "string") return v;
-  // Objects/arrays — fall back to a JSON-ish string rather than "[object …]".
-  try {
-    return JSON.stringify(v);
-  } catch {
-    return String(v);
-  }
-}
-
-/**
- * Decode DENSE-SNAPSHOT merges. The API emits each merge as
- * `[row, col, rowspan, colspan]` (0-based, NOT inclusive corners) — see
- * `api/lib/barkpark/sheets.ex` (`[r1-data_start, c1-1, r2-r1+1, c2-c1+1]`).
- * The raw-tab path uses A1-range strings and is decoded separately in
- * `lib/sheets.ts`; these are genuinely different wire formats, so they must NOT
- * share a decoder.
- */
-function snapshotMerges(merges: number[][] | undefined): NormMerge[] {
-  if (!Array.isArray(merges)) return [];
-  const out: NormMerge[] = [];
-  for (const m of merges) {
-    if (!Array.isArray(m)) continue;
-    const [row, col, rowspan, colspan] = m;
-    if (!isNumber(row) || !isNumber(col)) continue;
-    out.push({
-      r: row,
-      c: col,
-      rowspan: isNumber(rowspan) ? Math.max(1, rowspan) : 1,
-      colspan: isNumber(colspan) ? Math.max(1, colspan) : 1,
-    });
-  }
-  return out;
 }
 
 /** A lookup for cells that participate in a merge. */
@@ -120,10 +60,8 @@ function indexMerges(merges: NormMerge[]): MergeIndex {
 
 interface GridTableProps {
   rows: unknown[][];
-  head?: unknown[];
   colWidths?: number[];
   merges?: NormMerge[];
-  styles?: Record<string, CellStyle>;
 }
 
 const cornerCls =
@@ -135,34 +73,13 @@ const rowHeadCls =
 const dataCellCls =
   "border-b border-r border-zinc-200 px-2 py-1 align-top text-sm text-zinc-800 dark:border-zinc-800 dark:text-zinc-200";
 
-/** Map a cell style's alignment hint to a Tailwind text-align class. */
-function alignClass(al: string | undefined, numeric: boolean): string {
-  switch (al) {
-    case "left":
-      return "text-left";
-    case "center":
-      return "text-center";
-    case "right":
-      return "text-right";
-    default:
-      // No explicit alignment → numbers right-align, everything else left.
-      return numeric ? "text-right" : "text-left";
-  }
-}
-
-/**
- * The read-only spreadsheet surface shared by `SheetGrid` and `SheetSnapshot`.
- * Renders a sticky A/B/C column header, a sticky 1/2/3 row-number gutter, and
- * one `<td>` per dense cell — honouring merges, per-column widths, and the
- * optional per-cell style map.
- */
-function GridTable({ rows, head, colWidths, merges, styles }: GridTableProps) {
-  // Column count: the widest of head, every row, and the declared widths.
-  let colCount = head?.length ?? 0;
+/** Sticky column labels and row numbers for standalone sheet tabs. */
+function GridTable({ rows, colWidths, merges }: GridTableProps) {
+  let colCount = 0;
   for (const row of rows) colCount = Math.max(colCount, row.length);
   colCount = Math.max(colCount, colWidths?.length ?? 0);
 
-  if (colCount === 0 || (rows.length === 0 && !head)) {
+  if (colCount === 0 || rows.length === 0) {
     return (
       <p className="px-1 py-2 text-sm text-zinc-400 italic">
         This sheet is empty.
@@ -171,8 +88,6 @@ function GridTable({ rows, head, colWidths, merges, styles }: GridTableProps) {
   }
 
   const { anchors, covered } = indexMerges(merges ?? []);
-  const styleFor = (r: number, c: number): CellStyle | undefined =>
-    styles?.[`${r},${c}`];
   const widthFor = (c: number): number | undefined => {
     const w = colWidths?.[c];
     return isNumber(w) && w > 0 ? w : undefined;
@@ -183,19 +98,12 @@ function GridTable({ rows, head, colWidths, merges, styles }: GridTableProps) {
     if (covered.has(key)) return null; // swallowed by a merge anchor above/left
 
     const merge = anchors.get(key);
-    const st = styleFor(r, c);
     const numeric = isNumber(value);
     const width = widthFor(c);
 
-    const cls = [
-      dataCellCls,
-      alignClass(st?.al, numeric),
-      numeric ? "font-mono tabular-nums" : "",
-      st?.b ? "font-semibold" : "",
-      st?.i ? "italic" : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
+    const cls = numeric
+      ? `${dataCellCls} text-right font-mono tabular-nums`
+      : `${dataCellCls} text-left`;
 
     return (
       <td
@@ -203,10 +111,7 @@ function GridTable({ rows, head, colWidths, merges, styles }: GridTableProps) {
         className={cls}
         colSpan={merge && merge.colspan > 1 ? merge.colspan : undefined}
         rowSpan={merge && merge.rowspan > 1 ? merge.rowspan : undefined}
-        style={{
-          ...(width ? { minWidth: width, width } : {}),
-          ...(st?.bg ? { backgroundColor: st.bg } : {}),
-        }}
+        style={width ? { minWidth: width, width } : undefined}
       >
         {displayValue(value)}
       </td>
@@ -230,23 +135,6 @@ function GridTable({ rows, head, colWidths, merges, styles }: GridTableProps) {
               </th>
             ))}
           </tr>
-          {head ? (
-            <tr>
-              <th className={rowHeadCls} scope="row" aria-hidden />
-              {Array.from({ length: colCount }, (_, c) => {
-                const value = head[c];
-                return (
-                  <th
-                    key={c}
-                    className={`${dataCellCls} bg-zinc-50 text-left font-semibold dark:bg-zinc-900/60`}
-                    scope="col"
-                  >
-                    {displayValue(value)}
-                  </th>
-                );
-              })}
-            </tr>
-          ) : null}
         </thead>
         <tbody>
           {rows.map((row, r) => (
@@ -333,33 +221,5 @@ export function SheetGrid({ tabs }: { tabs: SheetTab[] }): JSX.Element {
         merges={denseMerges}
       />
     </div>
-  );
-}
-
-/**
- * Render a dense snapshot — the form embedded in paper sheet-blocks. Values are
- * already computed and the grid is already dense, so this is a thin wrapper over
- * the shared `GridTable`.
- */
-export function SheetSnapshot({
-  snapshot,
-}: {
-  snapshot: DenseSnapshot;
-}): JSX.Element {
-  if (!snapshot || !Array.isArray(snapshot.rows)) {
-    return (
-      <p className="text-sm text-zinc-400 italic">This sheet is empty.</p>
-    );
-  }
-  return (
-    <GridTable
-      rows={snapshot.rows}
-      head={Array.isArray(snapshot.head) ? snapshot.head : undefined}
-      colWidths={
-        Array.isArray(snapshot.col_widths) ? snapshot.col_widths : undefined
-      }
-      merges={snapshotMerges(snapshot.merges)}
-      styles={snapshot.styles}
-    />
   );
 }

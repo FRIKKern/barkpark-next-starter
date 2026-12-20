@@ -11,6 +11,26 @@
  * functions only — fully typed, no `any`.
  */
 
+const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 10 });
+
+export function isNumber(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+/** Render a cell value to display text. Numbers are grouped via Intl. */
+export function displayValue(v: unknown): string {
+  if (v == null) return "";
+  if (isNumber(v)) return numberFormat.format(v);
+  if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
+  if (typeof v === "string") return v;
+  // Objects/arrays — fall back to a JSON-ish string rather than "[object …]".
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+
 /** One cell in a sparse sheet tab. `v` is the computed value; `f` the formula
  * source; `t` an optional type hint ("n" | "s" | "b" | "d" | …). */
 export interface SheetCell {

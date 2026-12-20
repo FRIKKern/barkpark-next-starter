@@ -1,30 +1,6 @@
+import type { Block } from "@portable-doc/react";
 import type { BarkparkClient, BarkparkDocument } from "@barkpark/core";
 import { staticModeActive, staticDoc, staticDocsOfType } from "./static";
-
-/**
- * Inline content node (PortableDoc). Mirrors `Barkpark.PortableDoc.Render`'s
- * inline model: a `text` leaf (optionally carrying ProseMirror-style `marks`),
- * the `strong`/`em`/`code`/`link` wrappers, or a bare string/number.
- */
-export type Inline =
-  | string
-  | number
-  | {
-      type: "text";
-      value?: string;
-      marks?: Array<string | { type: string; href?: string }>;
-    }
-  | { type: "strong"; children?: Inline[] }
-  | { type: "em"; children?: Inline[] }
-  | { type: "code"; value?: string }
-  | { type: "link"; href?: string; children?: Inline[] };
-
-/** A PortableDoc block. Loosely typed — `type` drives rendering, attrs vary. */
-export interface Block {
-  id?: string;
-  type: string;
-  [attr: string]: unknown;
-}
 
 export interface PaperDocument extends BarkparkDocument {
   title?: string;

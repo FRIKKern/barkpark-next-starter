@@ -2,7 +2,8 @@ import { getDocument } from "@/lib/get-document";
 import { paperBlocks, type PaperDocument } from "@/lib/papers";
 import type { PostDocument } from "@/lib/posts";
 import { PostArticle } from "@/components/post-article";
-import { PortableDoc } from "@/components/portable-doc";
+import { PortableDoc } from "@portable-doc/react";
+import { paperExtensions, readerBlock, readerOverrides } from "@/lib/paper-renderers";
 import { SheetGrid, type SheetTab } from "@/components/sheet-grid";
 import { MetaCard } from "@/components/meta-card";
 import { DetailChrome } from "@/components/detail-chrome";
@@ -14,7 +15,7 @@ import { DetailChrome } from "@/components/detail-chrome";
  * never a dead end. The `GenericDoc` is cast to the concrete shape at each
  * dispatch boundary — the only place a narrowing cast is warranted.
  */
-function renderBody(
+export function renderBody(
   doc: import("@/lib/get-document").GenericDoc,
   type: string,
 ) {
@@ -25,12 +26,22 @@ function renderBody(
           <PostArticle post={doc as PostDocument} error={null} embedded />
         </div>
       );
-    case "paper":
+    case "paper": {
+      const blocks = paperBlocks(doc as PaperDocument);
       return (
         <article className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-6 py-10">
-          <PortableDoc blocks={paperBlocks(doc as PaperDocument)} />
+          {blocks.length ? (
+            <PortableDoc
+              value={blocks.map(readerBlock)}
+              blocks={paperExtensions}
+              blockOverrides={readerOverrides}
+            />
+          ) : (
+            <p className="text-sm text-zinc-400 italic">This paper has no content.</p>
+          )}
         </article>
       );
+    }
     case "sheet":
       return (
         <div className="w-full px-4 py-6">

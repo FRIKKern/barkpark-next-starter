@@ -44,6 +44,8 @@ export async function generateMetadata({
 
   return {
     title: `${doc.title ?? slug} · Barkpark`,
+    // Keep the paper reader's no-referrer policy for canonical inline links.
+    ...(type === "paper" && { referrer: "no-referrer" }),
   };
 }
 

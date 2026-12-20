@@ -101,3 +101,30 @@ mark.bp-hl {
 details[open] .disclosure-chevron {
   rotate: 180deg;
 }
+
+/* The reader sits inside a split pane. Keep wide evidence in its column. */
+article > .bp-paper-surface {
+  --bp-evidence-width: 100%;
+  --bp-evidence-pull: 0px;
+  min-width: 0;
+}
+
+/* The package expects html[data-theme]. The starter follows the OS. */
+@media (prefers-color-scheme: dark) {
+  article > .bp-paper-surface {
+    --paper-bg: #09090b;
+    --paper-bg-deep: #18181b;
+    --paper-ink: #fafafa;
+    --paper-ink-soft: #d4d4d8;
+    --paper-ink-faint: #a1a1aa;
+    --paper-rule: #3f3f46;
+    --paper-chrome-border: #3f3f46;
+    --paper-accent: #5eead4;
+    --paper-reading-accent: #fda4af;
+  }
+}
+
+/* Untitled warnings in the demo have no title dot to carry their tone. */
+.bp-paper-surface .bp-callout--warning {
+  border-inline-start: 3px solid var(--warn);
+}
