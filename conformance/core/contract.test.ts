@@ -130,6 +130,7 @@ test("Core → Next starter", async (t) => {
     assert.equal(result.hits[0].title, "Lighthouse");
     assert.deepEqual(result.parsedQuery?.terms, ["lighthouse"]);
     assert.deepEqual(result.facets?.type, [{ label: "post", count: 1 }]);
+    assert.deepEqual(result.facets?.status, [{ label: "published", count: 1 }]);
   });
 
   await t.test("graph preserves the post → paper reference", async () => {
